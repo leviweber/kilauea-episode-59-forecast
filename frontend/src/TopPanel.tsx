@@ -93,7 +93,8 @@ export function TopPanel({now,anchor,live,notice}:{now:number,anchor:typeof save
  // The notice and instrument endpoints refresh independently.
  const confirmed=notice.status==='Episode 59 underway'?'STARTED':notice.status==='Episode 59 ended'?'ENDED':null
  const useNotice=confirmed&&notice.time>=(ew.data?.feeds?.hans?.issued??0)*1000
- const median=quantile(50)
+ const median=live?quantile(50,anchor,now):quantile(50)
+ const intervals=live?windows(anchor,now):windows()
  const departure=live&&now<leave?model(anchor)(now,leave):null
  return <section className="top-panel">
   <div className="top-col top-left"><div className="pot">
@@ -103,11 +104,11 @@ export function TopPanel({now,anchor,live,notice}:{now:number,anchor:typeof save
    </div>
   <div className="pot-more">
    <div className="pot-stats">
-    <div><label>Best estimate (median)</label><div className="pot-big hot">{weekday(median)} · {clock(median)} HST</div><small>Dec 26 tilt forecast · Timing is uncertain by days.</small></div>
+    <div><label>Best estimate (median)</label><div className="pot-big hot">{weekday(median)} · {clock(median)} HST</div><small>{live?'Live conditional estimate · updates with time & HVO tilt':'Dec 26 tilt forecast'} · Timing is uncertain by days.</small></div>
     {live&&<div><label>Before we leave · Sat, Jan 2, 6:00 AM HST</label><div className="pot-big">{departure==null?'Departure time has passed':departure.toFixed(1)+'%'}</div></div>}
    </div>
    {live&&<DailyOdds now={now} anchor={anchor}/>}
-   <div className="when-windows"><label>Forecast windows · issued Dec 26 · HST</label>{windows.map(([v,a,b])=><div key={v}><b>{v}%</b><span>{date(a)} {clock(a)} → {date(b)} {clock(b)}</span></div>)}</div>
+   <div className="when-windows"><label>{live?'Live forecast windows':'Forecast windows · issued Dec 26'} · HST</label>{intervals.map(([v,a,b])=><div key={v}><b>{v}%</b><span>{date(a)} {clock(a)} → {date(b)} {clock(b)}</span></div>)}</div>
   </div></div>
   <div className="top-col top-right">{useNotice&&confirmed?<div className={'ew-banner ew-'+(notice.offline?'unavailable':confirmed.toLowerCase())}>
    <label>{QUESTION}</label>

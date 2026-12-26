@@ -14,13 +14,18 @@ export function model({time,r}=saved,sigma=.22){
  }
  return (now:number,t:number)=>100*(1-survival(t)/survival(now))
 }
-export function quantile(q:number){
- let a=landmark,b=end
- const p=model()
- for(let i=0;i<45;i++){const t=(a+b)/2;if(p(landmark,t)<q)a=t;else b=t}
- return Math.round(a/60000)*60000
+export function quantile(q:number,anchor=saved,fromTime=landmark){
+ if(!(q>0&&q<100))throw new RangeError('Expected a percentile between 0 and 100')
+ const p=model(anchor)
+ // The chart ends Jan 6, but conditional probability extends beyond it.
+ let a=fromTime,b=Math.max(end,fromTime+day)
+ while(p(fromTime,b)<q)b+=b-fromTime
+ for(let i=0;i<45;i++){const t=(a+b)/2;if(p(fromTime,t)<q)a=t;else b=t}
+ return Math.max(fromTime,Math.round(a/60000)*60000)
 }
-export const windows=[50,80,95].map(v=>[v,quantile((100-v)/2),quantile((100+v)/2)])
+export function windows(anchor=saved,fromTime=landmark){
+ return [50,80,95].map(v=>[v,quantile((100-v)/2,anchor,fromTime),quantile((100+v)/2,anchor,fromTime)])
+}
 export function interpret(body:string,time:number,type:string,now:number){
  const s=body.toLowerCase().replace(/\s+/g,' ')
  const match=s.match(/\buwd\b[^.!?]{0,100}?(?:\d+\.\d+[^.!?]{0,110}?)?(?:total of |recovered |regained )(\d+(?:\.\d+)?) (?:microradians?|[µμ]rad)\b[^.]{0,80}since (?:the )?(?:end of )?episode 58\b/)

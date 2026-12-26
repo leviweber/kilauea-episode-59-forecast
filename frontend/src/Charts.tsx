@@ -25,7 +25,7 @@ export function Chart({now,anchor,bars=false}:{now:number,anchor:typeof saved,ba
  <p>Chance of starting on each HST calendar day.</p></>}
  <div className="plot" ref={ref}>
  <svg width="100%" height="236" role="img" aria-label={bars?'Daily onset probability':'Cumulative onset probability'} onPointerLeave={()=>select(undefined)} onPointerMove={e=>select(now+Math.max(0,Math.min(1,(e.clientX-e.currentTarget.getBoundingClientRect().left-39)/w))*(end-now))}>
- {!bars&&windows.slice(0,2).reverse().map(([v,a,b])=><rect key={v} x={x(Math.max(now,a))} y="32" width={Math.max(0,x(b)-x(Math.max(now,a)))} height={h} fill={v===50?'#ffd6ae':'#ffeedc'}/>)}
+ {!bars&&windows(anchor,now).slice(0,2).reverse().map(([v,a,b])=><rect key={v} x={x(a)} y="32" width={Math.max(0,x(Math.min(end,b))-x(a))} height={h} fill={v===50?'#ffd6ae':'#ffeedc'}/>)}
  {[0,1,2,3,4].map(i=><g key={i}><text x="32" y={y(top*i/4)+4} textAnchor="end">{top*i/4}%</text><path stroke="#d9deda" strokeDasharray="3 3" d={`M39 ${y(top*i/4)}h${w}`}/></g>)}
  {days.map((t,i)=>{
  const left=bars?39+w*i/days.length:x(t),bw=w/days.length
