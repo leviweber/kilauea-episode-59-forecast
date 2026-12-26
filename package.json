@@ -1,0 +1,26 @@
+{
+  "name": "kilauea-watch",
+  "private": true,
+  "type": "module",
+  "description": "Kīlauea Episode 59 Forecast — standalone Node web service (static Vite bundle + live USGS HANS / news API)",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "cd frontend && vite build --outDir ../dist --emptyOutDir",
+    "start": "node server.mjs",
+    "typecheck": "tsc -p frontend --noEmit"
+  },
+  "dependencies": {
+    "@types/react": "19.2.17",
+    "@types/react-dom": "19.2.3",
+    "lucide-react": "0.577.0",
+    "postcss": "8.5.35",
+    "react": "19.2.7",
+    "react-dom": "19.2.7",
+    "recharts": "3.8.1",
+    "tailwindcss": "3.4.19",
+    "typescript": "5.9.3",
+    "vite": "8.4.6"
+  }
+}
