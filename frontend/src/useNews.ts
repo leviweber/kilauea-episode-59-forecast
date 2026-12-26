@@ -17,7 +17,7 @@ export function useNews(tick:number){
    try{
     const result=await getNews()
     if(!Array.isArray(result?.items)||!result.items.every((item:Item)=>item&&typeof item.title==='string'&&Number.isFinite(item.time)&&/^https:\/\//.test(item.url)))throw Error()
-    if(active){if(result.failed===2||(result.failed&&result.items.length===0))failed();else set(result)}
+    if(active){if(result.failed===2&&!result.items.length)failed();else set(result)}
    }catch{if(active)failed()}
   }
   refresh()

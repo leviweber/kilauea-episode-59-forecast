@@ -1,6 +1,7 @@
 // Kīlauea Episode 59 Forecast — standalone web service.
-// Node built-ins only (Node 20+). Serves the Vite bundle from ./dist and
+// Node 20+. Serves the Vite bundle from ./dist and
 // same-origin live data routes: /api/hans, /api/news, /api/early-warning, /api/health.
+import {createNewsReader} from './news.mjs'
 import http from 'node:http'
 import {createReadStream} from 'node:fs'
 import {stat} from 'node:fs/promises'
@@ -97,49 +98,19 @@ function getHans() {
   return hansInflight
 }
 
-// ---------------------------------------------------------------- News (Loop 3 getNews logic)
-const feeds = ['https://news.google.com/rss/search?q=Kilauea+volcano+when:3d&hl=en-US&gl=US&ceid=US:en', 'https://www.bigislandvideonews.com/feed/']
-function decode(s) {
-  return s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&apos;|&#39;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n)).replace(/<[^>]*>/g, '').trim()
-}
-function parse(xml) {
-  return Array.from(xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi), ([, body]) => {
-    const field = k => decode(body.match(new RegExp('<' + k + '(?:[^>]*)>([\\s\\S]*?)</' + k + '>', 'i'))?.[1] || '')
-    const source = field('source') || 'Big Island Video News'
-    const title = field('title').replace(' - ' + source, '')
-    return {source, title, time: Date.parse(field('pubDate')), url: field('link')}
-  }).filter(({title, time, url}) => {
-    const s = title.normalize('NFD').replace(/[̀-ͯʻ’']/g, '').toLowerCase()
-    return time && /^https:\/\//.test(url) && /kilauea|halemaumau/.test(s) && /volcan|erupt|lava|episode|summit|crater|fountain|magma|inflation|tremor/.test(s) && !/kauai|charter school|kilauea avenue|kilauea lighthouse|kilauea road/.test(s)
-  })
-}
-async function fetchNews() {
-  const results = await Promise.allSettled(feeds.map(async url => {
-    const response = await fetch(url, {
-      headers: {'User-Agent': UA, Accept: 'application/rss+xml, application/xml;q=0.9, text/xml;q=0.8, */*;q=0.5'},
-      signal: AbortSignal.timeout(10_000),
-    })
-    if (!response.ok) throw Error('RSS unavailable')
-    const xml = await response.text()
-    if (!xml.includes('<channel')) throw Error('Invalid RSS')
-    return parse(xml)
-  }))
-  results.forEach((r, i) => r.status === 'rejected' && log('news feed failed:', feeds[i], r.reason?.message))
-  const items = results.flatMap(r => (r.status === 'fulfilled' ? r.value : [])).sort((a, b) => b.time - a.time)
-  return {items: items.filter((x, i) => items.findIndex(y => y.title === x.title) === i).slice(0, 8), failed: results.filter(r => r.status === 'rejected').length}
-}
-
+// ---------------------------------------------------------------- News
+const fetchNews = createNewsReader(UA)
 let newsCache = null // {payload, expires}
 let newsInflight = null
-function getNews() {
-  if (newsCache && newsCache.expires > Date.now()) return Promise.resolve(newsCache.payload)
+function getNews(force = false) {
+  if (!force && newsCache && newsCache.expires > Date.now()) return Promise.resolve(newsCache.payload)
   if (!newsInflight) {
     // Count the fetch time toward the poll interval so the next five-minute check can refresh.
     const expires = Date.now() + NEWS_TTL
     newsInflight = fetchNews()
-      .catch(e => { log('news failed:', e.message); return {items: [], failed: 2} })
+      .catch(e => { log('news failed:', e.message); return {items: [], failed: 2, stale: true} })
       .then(payload => {
-        if (payload.failed < feeds.length) newsCache = {payload, expires}
+        if (!payload.stale) newsCache = {payload, expires}
         return payload
       })
       .finally(() => { newsInflight = null })
@@ -257,6 +228,8 @@ server.headersTimeout = 66_000
 
 server.listen(PORT, HOST, () => {
   log(`listening on http://${HOST}:${PORT}`)
+  void getNews()
+  setInterval(() => getNews(true), NEWS_TTL).unref()
   getEarlyWarning().catch(() => {}) // warm the early-warning cache
 })
 
