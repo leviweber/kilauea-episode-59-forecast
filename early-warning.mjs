@@ -15,6 +15,7 @@
 //    Every notice is still re-parsed on each run with the current clock.
 //  * Extra fields (paused, change_2h, change_6h, latest_ratio, informational
 //    15 km quake counts) are reported for display only. They never enter the score.
+import {episodeStatus} from './frontend/src/episode.mjs'
 import {inflateSync} from 'node:zlib'
 
 const HST_OFFSET = -10 * 3600
@@ -153,20 +154,18 @@ export function notice(d, now) {
     require((!currentAlert || currentAlert[1].toUpperCase() === alert) && (!currentColor || currentColor[1].toUpperCase() === color), 'conflicting current alert')
   }
   let text = title.toLowerCase() + '. ' + body.replace(/current aviation color code: \w+/g, '. ')
+  const event = episodeStatus(text)
   text = text.replace(/\b([ap])\.m\./g, '$1m')
   require(END < t && t <= now, 'outside screening period')
   const sentences = text.split(/[.!?]\s+|;\s+/)
   const context = /\bepisode 59\b/.test(text) && !/\bepisode (?:[6-9]\d|\d{3,})\b/.test(text)
-  let ended = false, onset = false, elevated = false
+  let ended = event === 'ENDED', elevated = false
+  const onset = event === 'STARTED'
   const paused = /episode 59 (?:has not|has yet to|hasn[’']t|is not)|eruption (?:is|remains) paused/.test(text)
   let visual = null
   for (const s of sentences) {
     if (HEDGE.test(s)) continue
     if (/\bepisode 59\b/.test(s)) {
-      if (/episode 59 (?:began|started|has begun).{0,100}\b(?:has )?ended\b/.test(s)) ended = true
-      ended ||= /episode 59 (?:of .{1,65}? )?(?:has |had |is |was )?(?:ended|over|ceased|stopped|concluded|finished|paused)\b|(?:end|cessation) of episode 59\b/.test(s)
-      ended ||= /episode 59\b[^.;]{0,160}\b(?:ended|ceased|concluded|stopped)\b/.test(s) && !s.includes('episode 58')
-      onset ||= /episode 59 (?:of [^,.;]{1,70}? )?(?:has |is )?(?:begun|began|started|continues|underway|ongoing|in progress|erupting|commenced)\b|(?:sustained )?(?:lava )?fountaining (?:for |of )?episode 59 (?:has )?(?:begun|started|began)/.test(s)
       elevated ||= /\b(?:watch|orange|warning|red|raised|upgraded|escalating|imminent|underway|ongoing)\b/.test(s) && !/episode (?!59\b)\d+|previous|historical/.test(s)
       if (/(?:multiple|two|three|several) (?:web)?cams?\b|(?:multiple|two|three|several) (?:web)?cameras?\b/.test(s) && /\b(show|confirm|reveal|are showing)\b/.test(s)) {
         if (/(?:sustained|continuous) (?:lava )?fountaining/.test(s)) visual = 'fountains'
@@ -175,12 +174,11 @@ export function notice(d, now) {
     }
     ended ||= /episode (?:[6-9]\d|\d{3,}) (?:of .{1,70}? )?(?:has |is )?(?:begun|began|started|ended|ongoing|underway|continues|in progress)/.test(s)
   }
-  if (onset && /\b(?:the episode|it|fountaining) (?:has )?(?:ended|ceased|stopped)\b/.test(text)) ended = true
   // A notice about another episode cannot authorize a live instrument call.
   const downgrade = /lowered|downgrad/.test(text) || (alert === 'WATCH' && /previous volcano alert level: warning|previous aviation color code: red/.test(text))
   const generic = !/\bepisode \d+|\b(?:ended|ceased|paused|stopped)\b/.test(text)
   const raised = sentences.some(s => !/\b(if|could|would|may|might|not|will|previously)\b/.test(s) && /\b(?:raised|upgraded|raising|increased to watch|increased to warning)\b/.test(s))
-  if (!context) { visual = null; onset = elevated = false }
+  if (!context) { visual = null; elevated = false }
   const previousEnd = /episode 58\b.{0,90}?\b(?:ended|ceased|stopped)\b/.test(text) && !context
   const genericEnd = !context && /\b(?:episode|eruption|fountaining) (?:has )?(?:ended|ceased|stopped)\b/.test(text)
   const structured = d.noticeTypeCd === 'VAN' || Boolean(currentAlert && currentColor)
@@ -189,7 +187,7 @@ export function notice(d, now) {
   const pair = alert + '/' + color
   return {
     fresh: now - t <= 30 * 3600, issued: t, issued_hst: hst(t), title, episode59_context: context, alert, color, ended,
-    onset: onset && !(paused || ended || downgrade),
+    onset: onset && !ended,
     elevated: elevated && !paused && (pair === 'WATCH/ORANGE' || pair === 'WARNING/RED'),
     visual: !paused && now - t >= 0 && now - t <= 1800 ? visual : null,
     recovery_urad: match && d.noticeTypeCd === 'DU' ? Number(match[1]) : null,
@@ -362,30 +360,29 @@ function distanceKm(lat, lon) {
   const a = (lat - 19.421) * Math.PI / 180, b = (lon + 155.287) * Math.PI / 180
   return 12742 * Math.asin(Math.sqrt(Math.sin(a / 2) ** 2 + Math.cos(lat * Math.PI / 180) * Math.cos(19.421 * Math.PI / 180) * Math.sin(b / 2) ** 2))
 }
-export function earthquakes(data, now) {
+function quakeCatalog(data, now, radius, maxDepth, maxAge) {
   const d = JSON.parse(data.toString('utf8'))
-  const t = d.metadata.generated / 1000
-  require(Number.isFinite(t), 'bad catalog metadata')
+  require(Number.isFinite(d.metadata?.generated), 'bad catalog metadata')
   const ages = new Map()
   for (const f of d.features) {
-    const [lon, lat, depth] = f.geometry.coordinates
-    const age = now - f.properties.time / 1000
-    if (distanceKm(lat, lon) <= 6 && depth <= 5 && age >= 0 && age <= 21600 && f.properties.type === 'earthquake') ages.set(f.id, age)
+    const coords = f?.geometry?.coordinates
+    if (!Array.isArray(coords) || f.properties?.type !== 'earthquake' ||
+        typeof f.id !== 'string' || !f.id.trim()) continue
+    const [lon, lat, depth] = coords
+    const {time} = f.properties
+    if (![lon, lat, depth, time].every(Number.isFinite) || Math.abs(lat) > 90 || Math.abs(lon) > 180) continue
+    const age = now - time / 1000
+    if (age >= 0 && age <= maxAge && depth <= maxDepth && distanceKm(lat, lon) <= radius) ages.set(f.id, age)
   }
-  const list = [...ages.values()]
+  return {t: d.metadata.generated / 1000, list: [...ages.values()]}
+}
+export function earthquakes(data, now) {
+  const {t, list} = quakeCatalog(data, now, 6, 5, 21600)
   return {fresh: -30 <= now - t && now - t <= 300, generated_hst: hst(t), count_1h: list.filter(a => a <= 3600).length, count_6h: list.length}
 }
 // Informational only: 15 km radius, any depth, last 24 h / 2 h. Never used in the score.
 function quakes15(data, now) {
-  const d = JSON.parse(data.toString('utf8'))
-  const t = d.metadata.generated / 1000
-  const ages = new Map()
-  for (const f of d.features) {
-    const [lon, lat] = f.geometry.coordinates
-    const age = now - f.properties.time / 1000
-    if (distanceKm(lat, lon) <= 15 && age >= 0 && age <= 86400 && f.properties.type === 'earthquake') ages.set(f.id, age)
-  }
-  const list = [...ages.values()]
+  const {t, list} = quakeCatalog(data, now, 15, Infinity, 86400)
   return {fresh: -30 <= now - t && now - t <= 300, generated_hst: hst(t), radius_km: 15, count_2h: list.filter(a => a <= 7200).length, count_24h: list.length,
     note: 'informational only (15 km, all depths); not used in the score'}
 }
@@ -427,8 +424,14 @@ function combine(notices, incomplete, latest = 0) {
   const result = {...valid.reduce((m, n) => (n.issued > m.issued ? n : m))}
   result.history_incomplete = incomplete
   if (latest > result.issued) Object.assign(result, {fresh: false, history_incomplete: true, error: 'newer HANS text unavailable'})
-  for (const n of [...valid].sort((a, b) => b.issued - a.issued)) {
-    if (n.ended) Object.assign(result, {ended: true, ended_notice_hst: n.issued_hst})
+  const ordered = [...valid].sort((a, b) => b.issued - a.issued)
+  const event = ordered.find(n => n.ended || n.onset)
+  if (event) {
+    result.ended = event.ended
+    result.onset = event.onset
+    if (event.ended) result.ended_notice_hst = event.issued_hst
+  }
+  for (const n of ordered) {
     if (n.recovery_urad != null && n.issued >= ISSUE && !('daily' in result)) result.daily = {issued: n.issued, issued_hst: n.issued_hst, recovery_urad: n.recovery_urad}
   }
   return result
@@ -483,7 +486,7 @@ function report(feeds, now) {
   const triad = Boolean(u.rollover && (u.peak_recovery_pct || 0) >= 85)
   const visual = live.review?.classification || h.visual
   if (feeds.hans?.ended) { score = 0; kind = 'Episode 59 ended or superseded' }
-  else if (h.onset) { score = 99; kind = 'HVO Episode 59 onset already reported, deduplicate externally' }
+  else if (feeds.hans?.onset) { score = 99; kind = 'HVO Episode 59 onset already reported, deduplicate externally' }
   else if (h.elevated) { score = 95; kind = 'HVO current elevated alert' }
   else if (ratio >= 2.5 && ((triad && (!hLive || h.episode59_context)) || visual === 'fountains')) {
     score = 92
@@ -512,7 +515,7 @@ function report(feeds, now) {
     checked_at_hst: hst(now), prob_2h_pct: score, baseline_2h_pct: base, should_call: call, drivers, feeds, summary_line: line, score_type: label,
     model_snapshot: {issued_hst: hst(a), recovery_urad: r}, degraded: Boolean(issues.length || base == null || score == null),
     note: kind + '. Overrides are uncalibrated operational scores. Camera pixels never verify lava. UWE amplitude is a tremor proxy.' + (issues.length ? ' ' + issues.join(', ') + '.' : ''),
-    _override: override, _hLive: hLive,
+    _override: override,
   }
 }
 
@@ -595,12 +598,12 @@ function feedState(f) { return !f || f.error ? 'unavailable' : f.fresh ? null : 
 
 function finish(r, now) {
   const {feeds} = r
-  const override = r._override, hLive = r._hLive
-  delete r._override; delete r._hLive
+  const override = r._override
+  delete r._override
   const h = feeds.hans, w = feeds.wave, u = feeds.tilt, q = feeds.quakes, q15 = r.informational.quakes_15km
   let status
   if (h.ended) status = 'ENDED'
-  else if (hLive && h.onset) status = 'STARTED'
+  else if (h.onset) status = 'STARTED'
   else if (r.prob_2h_pct != null && r.prob_2h_pct >= 90) status = 'IMMINENT'
   else if (override) status = 'ELEVATED'
   else if (r.prob_2h_pct == null) status = 'UNAVAILABLE'
@@ -628,7 +631,7 @@ function finish(r, now) {
   {
     let state = feedState(q)
     if (!state) state = q.count_1h >= 6 ? 'triggered' : q.count_1h >= 3 ? 'watch' : 'normal'
-    const extra = q15 && !q15.error ? ` · 15 km, informational: ${q15.count_2h} in 2 h, ${q15.count_24h} in 24 h` : ' · 15 km informational counts unavailable'
+    const extra = q15 && !q15.error ? ` · 15 km, informational${q15.fresh ? '' : ' (stale)'}: ${q15.count_2h} in 2 h, ${q15.count_24h} in 24 h` : ' · 15 km informational counts unavailable'
     checklist.push({key: 'quakes', label: 'Summit earthquakes', state,
       value: q.error ? 'unavailable' : `${q.count_1h} in last hour · ${q.count_6h} in 6 h`,
       detail: (q.error ? q.error + ' · ' : '') + 'Shallow (≤5 km deep) within 6 km of the summit. Swarm trigger ≥6/h; watch ≥3/h is display-only' + extra,
@@ -701,4 +704,4 @@ export function getEarlyWarning() {
 export const peekEarlyWarning = () => cache?.payload ?? null
 
 // Exposed for offline differential tests against hourly_prob.py (not used by the server).
-export const _internals = {report, combine, snapshot, earthquakes, thermal, ISSUE, END}
+export const _internals = {report, finish, quakes15, combine, snapshot, earthquakes, thermal, ISSUE, END}

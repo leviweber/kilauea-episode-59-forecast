@@ -7,6 +7,7 @@ export const fallback={title:'Daily Update',time:issue,url:hans+'notice/DOI-USGS
 export type Item={title:string,time:number,url:string,source?:string,synopsis?:string}
 export function useFeeds(tick:number){
  const request=useHans()
+ const [listStale,markStale]=useState(false)
  const [notice,set]=useState({...fallback,pending:true}),[list,update]=useState<Item[]>([])
  useEffect(()=>{
   let active=true
@@ -19,25 +20,25 @@ export function useFeeds(tick:number){
    Promise.resolve().then(request).catch(()=>null),
    new Promise(resolve=>setTimeout(()=>resolve(null),10000))
   ])
-  async function load(key:string,path:string,accept:(data:any)=>void){
+  async function load(key:string,path:string,accept:(data:any,stale:boolean)=>void){
    const result:any=await backend
    if(!active)return
    try{
     const payload=result?.data??result
     if(payload?.[key]==null)throw Error()
-    accept(payload[key])
+    accept(payload[key],Boolean(payload.stale)||payload.source==='usgs-last-good')
    }
-   catch{accept(await get(path))}
+   catch{accept(await get(path),false)}
   }
-  load('newest','volcano/newestForVolcano/332010',n=>{
+  load('newest','volcano/newestForVolcano/332010',(n,stale)=>{
    const time=Number(n.sent_unixtime)*1000,now=Date.now()
    if(!(time>=issue&&time<=now)||!n.noticeHtml||!n.noticeHighestAlertLevel||!n.noticeHighestColorCode)throw Error()
    const text=new DOMParser().parseFromString(n.noticeHtml.replace(/<br\s*\/?>|<\/p>/gi,' '),'text/html').body.textContent||''
    const id=n.noticeIdentifier||n.noticeId
    if(!id)throw Error()
-   if(active)set({...interpret(text,time,n.noticeTypeCd,now),time,title:String(n.noticeTitle||'HVO notice'),level:String(n.noticeHighestAlertLevel),color:String(n.noticeHighestColorCode),url:hans+'notice/'+id,paused:/summit eruption[^.]{0,65}is paused/i.test(text),offline:now-time>30*hour,saved:false,pending:false})
-  }).catch(()=>{if(active)set(prev=>({...fallback,status:prev.status}))})
-  load('recent','notice/recent/hvo/7',rows=>{
+   if(active)set({...interpret(text,time,n.noticeTypeCd,now),time,title:String(n.noticeTitle||'HVO notice'),level:String(n.noticeHighestAlertLevel),color:String(n.noticeHighestColorCode),url:hans+'notice/'+id,paused:/summit eruption[^.]{0,65}is paused/i.test(text),offline:stale||now-time>30*hour,saved:false,pending:false})
+  }).catch(()=>{if(active)set(prev=>({...prev,pending:false,offline:true}))})
+  load('recent','notice/recent/hvo/7',(rows,stale)=>{
    const summary=(n:any)=>{
     const notice=Array.isArray(n)?n[0]:n?.notice??n
     const clean=(value:unknown)=>typeof value==='string'?new DOMParser().parseFromString(value.replace(/<[^>]*>/g,' '),'text/html').body.textContent?.replace(/\s+/g,' ').trim():''
@@ -50,15 +51,16 @@ export function useFeeds(tick:number){
    if(!items.length)throw Error()
    const latest=items.sort((a:Item,b:Item)=>b.time-a.time).slice(0,6)
    if(!active)return
-   update(latest)
+   markStale(stale)
+   update(old=>latest.map((item:Item)=>item.synopsis?item:{...item,synopsis:old.find(row=>row.url===item.url)?.synopsis}))
    latest.forEach(async (item:Item & {detail?:string})=>{
     if(item.synopsis||typeof item.detail!=='string'||!item.detail.startsWith(hans+'api/notice/getNotice/'))return
     const data=await get(item.detail.slice((hans+'api/').length)).catch(()=>null)
     const synopsis=summary(data)
-    if(active&&synopsis)update(old=>old.map(row=>row===item?{...row,synopsis}:row))
+    if(active&&synopsis)update(old=>old.map(row=>row.url===item.url?{...row,synopsis}:row))
    })
-  }).catch(()=>{if(active)update([])})
+  }).catch(()=>{if(active)markStale(true)})
   return ()=>{active=false}
  },[tick])
- return {notice,list}
+ return {notice,list,listStale}
 }

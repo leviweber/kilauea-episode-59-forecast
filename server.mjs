@@ -134,10 +134,12 @@ let newsInflight = null
 function getNews() {
   if (newsCache && newsCache.expires > Date.now()) return Promise.resolve(newsCache.payload)
   if (!newsInflight) {
+    // Count the fetch time toward the poll interval so the next five-minute check can refresh.
+    const expires = Date.now() + NEWS_TTL
     newsInflight = fetchNews()
       .catch(e => { log('news failed:', e.message); return {items: [], failed: 2} })
       .then(payload => {
-        if (payload.failed < feeds.length) newsCache = {payload, expires: Date.now() + NEWS_TTL}
+        if (payload.failed < feeds.length) newsCache = {payload, expires}
         return payload
       })
       .finally(() => { newsInflight = null })

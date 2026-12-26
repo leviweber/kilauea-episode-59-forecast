@@ -49,3 +49,11 @@
 - **P2-1:** `feeds.ts` adds `saved` and `pending` flags. The header shows "USGS HVO · Saved (checking live…)" before the first result, "· Saved (live check failed)" when it falls back to the saved notice, and "· Stale" when a fetched notice is more than 30 h old. The fallback row in the notices list is tagged "Saved notice (live check failed)". Verified by blocking HANS URLs in headless Chrome. The Stale path was not exercised.
 - **P2-3:** `aria-live` is removed from the ticking summary value. In the banner, only the status word and its plain-language line are in a polite live region. The checked-at and age text is outside it.
 - Screens: `screens/top-390x844.png`, `screens/top-1440x900.png` and `screens/full-390.png`, taken with headless Chrome after the banner showed QUIET. Neither viewport has horizontal overflow.
+
+## Forecast cleanup and refresh
+
+The top panel holds the cumulative curve, median, departure odds, midnight milestones and forecast windows. Tilt recovery appears in the precursor checklist. The daily bars show onset within each calendar day. Model comparisons remain under Methods & evidence.
+
+The clock and conditional probabilities update every 15 seconds. Early warning checks every minute. Notices, news, webcams and the UWD plot refresh every five minutes. Returning to a visible tab triggers all checks. Failed refreshes retain previous readings and images with stale labels. News cache age starts when the request begins.
+
+Build, typecheck, 15 interpretation tests, simulated refresh checks and direct route checks passed. Local socket restrictions prevented browser screenshots, live feed checks and HTTP verification.
