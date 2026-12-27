@@ -14,6 +14,21 @@ export function model({time,r}=saved,sigma=.22){
  }
  return (now:number,t:number)=>100*(1-survival(t)/survival(now))
 }
+export function dailyBreakdown(anchor:typeof saved,now:number){
+ const p=model(anchor)
+ const rows=[]
+ // HST has no daylight saving changes, and end is midnight HST.
+ for(let rowEnd=end;rowEnd>now;rowEnd-=day){
+  const start=Math.max(now,rowEnd-day)
+  const cumProb=p(now,rowEnd)
+  rows.unshift({start,end:rowEnd,dayProb:cumProb-p(now,start),cumProb})
+ }
+ return rows
+}
+export function peakDay(anchor:typeof saved,now:number){
+ const rows=dailyBreakdown(anchor,now)
+ return rows.length?rows.reduce((best,row)=>row.dayProb>best.dayProb?row:best):undefined
+}
 export function quantile(q:number,anchor=saved,fromTime=landmark){
  if(!(q>0&&q<100))throw new RangeError('Expected a percentile between 0 and 100')
  const p=model(anchor)

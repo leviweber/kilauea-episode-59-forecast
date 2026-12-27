@@ -1,7 +1,7 @@
 import {useState,useEffect} from 'react'
 import {Chart,clock,date} from './Charts'
 import {useRefresh} from './useRefresh'
-import {model,day,end,leave,windows,quantile,saved} from './model'
+import {model,dailyBreakdown,peakDay,leave,windows,quantile,saved} from './model'
 
 type Row={key:string,label:string,state:'normal'|'watch'|'triggered'|'stale'|'unavailable',value:string,detail:string,time_hst:string|null,fresh:boolean}
 export type EarlyWarning={status:'QUIET'|'ELEVATED'|'IMMINENT'|'STARTED'|'ENDED'|'UNAVAILABLE',
@@ -80,11 +80,12 @@ function Checklist({data,error}:State){
 }
 
 function DailyOdds({now,anchor}:{now:number,anchor:typeof saved}){
- const p=model(anchor),rows:number[]=[]
- for(let t=end;t>now;t-=day)rows.unshift(t)
- return <div className="odds"><label>Chance of onset by midnight at the start of each day (HST)</label>
-  <table><tbody>{rows.map(t=><tr key={t}>
-   <th scope="row">{weekday(t)}</th><td>{p(now,t).toFixed(1)}%</td>
+ return <div className="odds"><table>
+  <caption>Chance of onset by day (HST) · *Remaining hours today only</caption>
+  <thead><tr><th scope="col">Day</th><th scope="col">That day</th><th scope="col">By end of day</th></tr></thead>
+  <tbody>{dailyBreakdown(anchor,now).map(({start,dayProb,cumProb},i)=><tr key={start}>
+   <th scope="row">{weekday(start)}{i===0&&'*'}</th>
+   <td>{dayProb.toFixed(1)}%</td><td>{cumProb.toFixed(1)}%</td>
   </tr>)}</tbody></table></div>
 }
 
@@ -93,6 +94,7 @@ export function TopPanel({now,anchor,live,notice}:{now:number,anchor:typeof save
  // The notice and instrument endpoints refresh independently.
  const confirmed=notice.status==='Episode 59 underway'?'STARTED':notice.status==='Episode 59 ended'?'ENDED':null
  const useNotice=confirmed&&notice.time>=(ew.data?.feeds?.hans?.issued??0)*1000
+ const peak=live?peakDay(anchor,now):undefined
  const median=live?quantile(50,anchor,now):quantile(50)
  const intervals=live?windows(anchor,now):windows()
  const departure=live&&now<leave?model(anchor)(now,leave):null
@@ -104,9 +106,11 @@ export function TopPanel({now,anchor,live,notice}:{now:number,anchor:typeof save
    </div>
   <div className="pot-more">
    <div className="pot-stats">
-    <div><label>Best estimate (median)</label><div className="pot-big hot">{weekday(median)} · {clock(median)} HST</div><small>{live?'Live conditional estimate · updates with time & HVO tilt':'Dec 26 tilt forecast'} · Timing is uncertain by days.</small></div>
+    {peak&&<div><label>Peak single day</label><div className="pot-big">{weekday(peak.start)} · {peak.dayProb.toFixed(1)}%</div></div>}
+    <div><label>50/50 midpoint (median)</label><div className="pot-big hot">{weekday(median)} · {clock(median)} HST</div><small>{live?'Live conditional estimate · updates with time & HVO tilt':'Dec 26 tilt forecast'} · Timing is uncertain by days.</small></div>
     {live&&<div><label>Before we leave · Sat, Jan 2, 6:00 AM HST</label><div className="pot-big">{departure==null?'Departure time has passed':departure.toFixed(1)+'%'}</div></div>}
    </div>
+   {peak&&<small>A long tail of later dates can put the 50/50 midpoint after the peak day.</small>}
    {live&&<DailyOdds now={now} anchor={anchor}/>}
    <div className="when-windows"><label>{live?'Live forecast windows':'Forecast windows · issued Dec 26'} · HST</label>{intervals.map(([v,a,b])=><div key={v}><b>{v}%</b><span>{date(a)} {clock(a)} → {date(b)} {clock(b)}</span></div>)}</div>
   </div></div>

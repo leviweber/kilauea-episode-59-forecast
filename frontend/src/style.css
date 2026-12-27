@@ -182,19 +182,17 @@ small.ew-detail{margin-top:2px;font-size:12px;overflow-wrap:anywhere}
 .top-panel p.pot-sub{font-size:13px;margin-top:2px}
 .lead-chart .plot{margin-top:6px}
 .lead-chart>small{margin-top:4px}
-.pot-stats{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:12px}
+.pot-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:14px;margin-top:12px}
 .pot-stats>div{min-width:0}
 .pot-big{font-size:clamp(21px,2.1vw,27px);font-weight:700;letter-spacing:-.6px;line-height:1.2;margin:3px 0 0;color:#1b2933}
 .pot-big.hot{color:#ca4c19}
 .pot-stats small{margin-top:3px;font-size:12px}
-.odds{margin-top:0}
-.odds table{margin:0;font-size:13px;font-variant-numeric:tabular-nums;display:block}
-.odds label{margin-bottom:4px}
-.odds tbody{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:18px}
-.odds tr{display:flex;justify-content:space-between;border-bottom:1px solid #edf0ef}
-.odds tbody tr:first-child{background:none;font-weight:400}
-.odds :is(th,td){padding:4px 0;border:0;font-weight:400;text-align:left}
-.odds td{text-align:right;font-weight:700}
+.odds table{margin:14px 0;font-size:13px;font-variant-numeric:tabular-nums}
+.odds caption{text-align:left;margin-bottom:6px}
+.odds :is(th,td){padding:5px 2px;text-align:right}
+.odds th:first-child{text-align:left}
+.odds tbody th{font-weight:400}
+.odds td{font-weight:700}
 .when-windows label{margin-bottom:2px}
 .ew-row{display:block}
 .ew-row strong{font-size:15px}
@@ -203,7 +201,6 @@ small.ew-detail{margin-top:2px;font-size:12px;overflow-wrap:anywhere}
  .pot{order:1}.ew-banner{order:2}.pot-more{order:3}.ew-checks{order:4}
  .pot h2{font-size:22px}
  .pot-stats{grid-template-columns:1fr;gap:10px}
- .odds tbody{grid-template-columns:minmax(0,1fr)}
  .intro{padding-bottom:70px}
  .intro p{font-size:15px}
 }

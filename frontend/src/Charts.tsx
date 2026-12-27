@@ -1,5 +1,5 @@
 import {useState,useRef,useEffect} from 'react'
-import {day,hour,end,leave,windows,model,saved} from './model'
+import {dailyBreakdown,end,leave,windows,model,saved} from './model'
 export function format(t:number,date=true,time=true){
  return new Date(t).toLocaleString('en-US',{timeZone:'Pacific/Honolulu',...(date?{month:'short',day:'numeric'}:{}),...(time?{hour:'numeric',minute:'2-digit'}:{})})
 }
@@ -10,9 +10,9 @@ export function Chart({now,anchor,bars=false}:{now:number,anchor:typeof saved,ba
  const ref=useRef<HTMLDivElement>(null),[width,size]=useState(320),[hover,select]=useState<number>()
  useEffect(()=>{const o=new ResizeObserver(([e])=>size(e.contentRect.width));o.observe(ref.current!);return ()=>o.disconnect()},[])
  const w=width-50,h=166,x=(t:number)=>39+w*(t-now)/(end-now),p=model(anchor)
- const days=[now]
- for(let d=end-day;d>now;d-=day)days.splice(1,0,d)
- const daily=days.map((t,i)=>p(now,days[i+1]||end)-p(now,t))
+ const rows=dailyBreakdown(anchor,now)
+ const days=rows.map(row=>row.start)
+ const daily=rows.map(row=>row.dayProb)
  const peak=Math.max(...daily),top=bars?Math.ceil(peak/4)*4:100
  const y=(v:number)=>h+32-v*h/top
  const curve=Array.from({length:121},(_,i)=>{const t=now+(end-now)*i/120;return x(t)+','+y(p(now,t))}).join(' ')
@@ -42,6 +42,6 @@ export function Chart({now,anchor,bars=false}:{now:number,anchor:typeof saved,ba
  {hover&&<path stroke="#333" d={`M${bars?39+w*(index+.5)/days.length:x(hover)} 32v166`}/>}
  </svg>
  {hover&&<output>{bars?date(days[index]):format(hover)} HST · {(bars?daily[index]:p(now,hover)).toFixed(1)}%</output>}</div>
- <small>{bars?'Peak day · '+date(days[daily.indexOf(peak)])+' ('+peak.toFixed(1)+'%) · Today includes remaining hours only.':<span className="legend"><span><i/>50% window</span><span><i className="pale"/>80% window</span><span>Issued Dec 26</span></span>}</small>
+ <small>{bars?'Peak day · '+date(days[daily.indexOf(peak)])+' ('+peak.toFixed(1)+'%). Bars add up to the cumulative curve above. Today covers only the remaining hours.':<span className="legend"><span><i/>50% window</span><span><i className="pale"/>80% window</span><span>Issued Dec 26</span></span>}</small>
  </Wrap>
 }
